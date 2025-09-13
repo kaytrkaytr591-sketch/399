@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>لعبة سين جيم</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"> <!-- ✅ مهم للجوال -->
+<style>
+body{
+  background:black;
+  color:white;
+  font-family:sans-serif;
+  margin:0;
+  padding:0;
+}
+.hidden{display:none;}
+button{
+  padding:10px 20px;
+  margin:5px;
+  cursor:pointer;
+  border:none;
+  border-radius:8px;
+  background:#222;
+  color:white;
+  font-weight:bold;
+}
+button:hover{background:#444;}
+.grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); /* ✅ متجاوب */
+  gap:10px;
+  justify-content:center;
+  margin:20px;
+}
+.cell{
+  background:#222;
+  border-radius:10px;
+  padding:10px;
+  cursor:pointer;
+  text-align:center;
+}
+.cell img{
+  width:70px;
+  display:block;
+  margin:auto;
+}
+.cell.disabled{background:#555;cursor:not-allowed;}
+.answers{display:flex;flex-direction:column;align-items:center;margin-top:15px;}
+.answer{margin:5px;width:90%;}
+#turnBox{
+  position:fixed;
+  top:10px;
+  right:10px;
+  background:#222;
+  padding:8px 15px;
+  border-radius:10px;
+  border:2px solid yellow;
+  font-size:18px;
+  color:yellow;
+}
+#timeLeftDisplay{font-size:20px;color:white;margin:10px;}
+input{
+  display:block;
+  margin:10px auto;
+  padding:10px;
+  border-radius:8px;
+  border:none;
+  width:80%;
+  max-width:300px;
+}
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <h1>🎮 لعبة سين جيم</h1>
+  <input id="team1" placeholder="اسم الفريق الأول">
+  <input id="team2" placeholder="اسم الفريق الثاني">
+  <h3>اختر الفئات</h3>
+  <div id="categories"></div>
+  <br>
+  <button id="startBtn">ابدأ اللعبة</button>
+</div>
+
+<div id="boardScreen" class="hidden">
+  <h2>اختر سؤال</h2>
+  <div id="board" class="grid"></div>
+</div>
+
+<div id="gameScreen" class="hidden">
+  <div id="turnBox"></div>
+  <div id="timeLeftDisplay">30 ثانية</div>
+  <h2 id="question">السؤال</h2>
+  <div class="answers" id="answers"></div>
+  <p><span id="team1Name"></span>: <span id="score1">0</span> | <span id="team2Name"></span>: <span id="score2">0</span></p>
+  <div id="feedback" style="font-size:40px;height:50px;"></div>
+  <button id="deductBtn">➖ خصم نقاط من الفريق الحالي</button>
+</div>
+
+<div id="endScreen" class="hidden">
+  <h2>🏆 انتهت اللعبة</h2>
+  <p><span id="team1NameEnd"></span>: <span id="final1">0</span> | <span id="team2NameEnd"></span>: <span id="final2">0</span></p>
+  <button id="playAgainBtn">العب مرة ثانية</button>
+</div>
+
+<script>
+const CONFIG={timePerQuestion:30,points:{200:2,400:4,600:6}};
+let team1Name="",team2Name="",score1=0,score2=0;
+let currentTeam=1,timeLeft=CONFIG.timePerQuestion,timerInterval=null;
+let selectedCategories=[];
+
+const startScreen=document.getElementById('startScreen');
+const boardScreen=document.getElementById('boardScreen');
+const gameScreen=document.getElementById('gameScreen');
+const endScreen=document.getElementById('endScreen');
+const categoriesDiv=document.getElementById('categories');
+const boardDiv=document.getElementById('board');
+const team1NameEl=document.getElementById('team1Name');
+const team2NameEl=document.getElementById('team2Name');
+const score1El=document.getElementById('score1');
+const score2El=document.getElementById('score2');
+const turnBox=document.getElementById('turnBox');
+const timeLeftDisplay=document.getElementById('timeLeftDisplay');
+const questionEl=document.getElementById('question');
+const answersEl=document.getElementById('answers');
+const feedbackEl=document.getElementById('feedback');
+const team1NameEndEl=document.getElementById('team1NameEnd');
+const team2NameEndEl=document.getElementById('team2NameEnd');
+const final1El=document.getElementById('final1');
+const final2El=document.getElementById('final2');
+const startBtn=document.getElementById('startBtn');
+const playAgainBtn=document.getElementById('playAgainBtn');
+const deductBtn=document.getElementById('deductBtn');
+
+// ✅ صور جديدة للهكر
+const CATEGORIES=[
+  {name:"الهكر الأخلاقي",id:"ethical",img:"https://cdn-icons-png.flaticon.com/512/1055/1055646.png"},
+  {name:"أدوات RAT",id:"rat",img:"https://cdn-icons-png.flaticon.com/512/841/841364.png"},
+  {name:"ألعاب",id:"games",img:"https://cdn-icons-png.flaticon.com/512/833/833314.png"},
+  {name:"تاريخ",id:"history",img:"https://cdn-icons-png.flaticon.com/512/747/747310.png"},
+  {name:"علوم",id:"science",img:"https://cdn-icons-png.flaticon.com/512/2947/2947998.png"},
+  {name:"رياضة",id:"sports",img:"https://cdn-icons-png.flaticon.com/512/1165/1165187.png"}
+];
+
+// ✅ مثال: أسئلة
+const QUESTIONS=[
+  {q:"ما هو TCP؟",opts:["بروتوكول نقل","بروتوكول بريد","بروتوكول فيديو"],a:0,cat:"ethical"},
+  {q:"ما هو Brute Force؟",opts:["هجوم كلمات المرور","هجوم DOS","هجوم Phishing"],a:0,cat:"ethical"},
+  {q:"أداة Nmap تستخدم في:",opts:["فحص الشبكة","الرسم","كتابة نص"],a:0,cat:"ethical"},
+  {q:"أداة RAT تستخدم عادة لـ:",opts:["التحكم عن بعد","الرسم","تحرير النصوص"],a:0,cat:"rat"},
+  {q:"أي لعبة تحتوي على Mario؟",opts:["Mario Kart","Minecraft","Fortnite"],a:0,cat:"games"},
+  {q:"من اخترع المصباح؟",opts:["توماس إديسون","أينشتاين","نيوتن"],a:0,cat:"history"},
+  {q:"أكبر كوكب؟",opts:["المشتري","زحل","الأرض"],a:0,cat:"science"},
+  {q:"عدد اللاعبين في فريق كرة القدم؟",opts:["11","7","9"],a:0,cat:"sports"}
+];
+
+// 🔄 Shuffle
+function shuffleArray(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}}
+
+function startTimer(callback){
+  stopTimer();
+  timeLeft=CONFIG.timePerQuestion;
+  timeLeftDisplay.textContent=`${timeLeft} ثانية`;
+  timerInterval=setInterval(()=>{
+    timeLeft--;
+    timeLeftDisplay.textContent=`${timeLeft} ثانية`;
+    if(timeLeft<=0){stopTimer();callback(false);}
+  },1000);
+}
+function stopTimer(){clearInterval(timerInterval);}
+
+function updateTurnBox(){
+  turnBox.textContent=`دور: ${currentTeam===1?team1Name:team2Name}`;
+}
+
+function showQuestion(q,points,cell){
+  boardScreen.classList.add('hidden');
+  gameScreen.classList.remove('hidden');
+  questionEl.textContent=q.q;
+  answersEl.innerHTML="";
+  updateTurnBox();
+  let opts=[...q.opts];
+  shuffleArray(opts);
+  opts.forEach(opt=>{
+    const btn=document.createElement('button');
+    btn.className="answer";
+    btn.textContent=opt;
+    btn.onclick=()=>{
+      stopTimer();
+      if(opt===q.opts[q.a]){
+        feedbackEl.textContent="✔️";
+        if(currentTeam===1){score1+=points;}else{score2+=points;}
+      }else{
+        feedbackEl.textContent="❌";
+      }
+      score1El.textContent=score1;
+      score2El.textContent=score2;
+      currentTeam=currentTeam===1?2:1;
+      cell.classList.add("disabled");
+      setTimeout(()=>{
+        gameScreen.classList.add('hidden');
+        boardScreen.classList.remove('hidden');
+        feedbackEl.textContent="";
+        checkEnd();
+      },1000);
+    };
+    answersEl.appendChild(btn);
+  });
+  startTimer(()=>{feedbackEl.textContent="⏳";currentTeam=currentTeam===1?2:1;setTimeout(()=>{
+      gameScreen.classList.add('hidden');boardScreen.classList.remove('hidden');feedbackEl.textContent="";checkEnd();
+  },1000);});
+}
+
+// ✅ خصم نقاط
+deductBtn.onclick=()=>{
+  if(currentTeam===1 && score1>0){score1-=2;}
+  else if(currentTeam===2 && score2>0){score2-=2;}
+  score1El.textContent=score1;
+  score2El.textContent=score2;
+};
+
+function checkEnd(){
+  if([...document.querySelectorAll('.cell')].every(c=>c.classList.contains('disabled'))){
+    boardScreen.classList.add('hidden');
+    endScreen.classList.remove('hidden');
+    final1El.textContent=score1;
+    final2El.textContent=score2;
+    team1NameEndEl.textContent=team1Name;
+    team2NameEndEl.textContent=team2Name;
+  }
+}
+
+startBtn.onclick=()=>{
+  team1Name=document.getElementById('team1').value||"الفريق1";
+  team2Name=document.getElementById('team2').value||"الفريق2";
+  team1NameEl.textContent=team1Name;
+  team2NameEl.textContent=team2Name;
+  selectedCategories=[...document.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+  if(selectedCategories.length===0){alert("اختر فئة واحدة على الأقل");return;}
+  startScreen.classList.add('hidden');boardScreen.classList.remove('hidden');boardDiv.innerHTML="";
+  selectedCategories.forEach(catId=>{
+    const cat=CATEGORIES.find(c=>c.id===catId);
+    [200,400,600].forEach(points=>{
+      const cell=document.createElement('div');
+      cell.className="cell";
+      cell.innerHTML=`<img src="${cat.img}"><div>${points}</div>`;
+      cell.onclick=()=>{
+        if(cell.classList.contains("disabled"))return;
+        const qs=QUESTIONS.filter(q=>q.cat===catId);
+        if(qs.length===0){alert("مافي أسئلة كفاية لهذي الفئة");return;}
+        const q=qs[Math.floor(Math.random()*qs.length)];
+        showQuestion(q,CONFIG.points[points],cell);
+      };
+      boardDiv.appendChild(cell);
+    });
+  });
+};
+
+playAgainBtn.onclick=()=>{
+  endScreen.classList.add('hidden');
+  startScreen.classList.remove('hidden');
+  score1=0;score2=0;currentTeam=1;
+  score1El.textContent=0;score2El.textContent=0;
+};
+
+CATEGORIES.forEach(cat=>{
+  const label=document.createElement('label');
+  const cb=document.createElement('input');
+  cb.type="checkbox";cb.value=cat.id;
+  label.appendChild(cb);label.append(" "+cat.name);
+  categoriesDiv.appendChild(label);
+  categoriesDiv.appendChild(document.createElement("br"));
+});
+</script>
+</body>
+</html>
